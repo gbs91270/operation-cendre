@@ -1,0 +1,8 @@
+{
+  "name": "operation-cendre-lan",
+  "version": "1.0.0",
+  "description": "Serveur LAN pour le FPS Opération Cendre",
+  "main": "serveur.js",
+  "scripts": { "start": "node serveur.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}

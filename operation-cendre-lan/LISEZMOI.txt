@@ -1,0 +1,35 @@
+=====================================================
+ OPÉRATION CENDRE — MULTIJOUEUR LAN
+=====================================================
+
+PRÉREQUIS
+  Node.js installé (https://nodejs.org — version LTS).
+
+INSTALLATION (une seule fois)
+  1. Ouvre un terminal dans ce dossier
+  2. Tape :  npm install
+
+LANCER LE SERVEUR
+  node serveur.js
+  (ou : npm start)
+
+  Le terminal affiche deux adresses :
+   - http://localhost:3000        -> pour toi, sur le PC hôte
+   - http://192.168.x.x:3000      -> à donner aux autres joueurs
+                                      (même Wi-Fi / même réseau)
+
+JOUER
+  1. Chaque joueur ouvre l'adresse dans son navigateur
+  2. Menu -> "Multijoueur LAN" -> choisir un pseudo -> Se connecter
+  3. Le premier connecté est l'HÔTE : il choisit la carte, la
+     difficulté, le score cible et le nombre de bots, puis lance.
+  4. Jusqu'à 8 joueurs, équipes équilibrées automatiquement,
+     bots en complément (simulés par l'hôte).
+
+ASTUCES / DÉPANNAGE
+  - Rien ne s'affiche chez les autres ? Vérifie que le pare-feu
+    Windows autorise Node.js sur le réseau privé (une fenêtre le
+    demande au premier lancement).
+  - Port déjà utilisé ?  PORT=4000 node serveur.js
+  - Le mode solo reste jouable depuis la même page, ou en ouvrant
+    directement public/index.html.
