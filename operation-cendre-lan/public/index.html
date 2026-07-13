@@ -452,6 +452,8 @@ const UI = {
 let game=null;
 let NET=null; // rempli par la couche réseau en mode LAN
 
+function angDelta(a,b){ let d=(b-a)%(Math.PI*2); if(d>Math.PI)d-=Math.PI*2; if(d<-Math.PI)d+=Math.PI*2; return d; }
+function angLerp(a,b,u){ return a+angDelta(a,b)*u; }
 function mat(color, opts={}){ return new THREE.MeshLambertMaterial(Object.assign({color}, opts)); }
 function box(w,h,d,color,opts){ return new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(color,opts)); }
 
@@ -710,7 +712,7 @@ class Game {
     this.keys={}; this.mouseDown=false; this.ads=false; this.locked=false;
     this.lastShot=0; this.reloading=0; this.recoil=0; this.bobT=0; this.shake=0;
     this.stats={}; // name -> {kills,deaths,team}
-    this.replayBuf=[]; this.lastKill=null; this.killcam=null;
+    this.replayBuf=[]; this.replayShots=[]; this.lastKill=null; this.killcam=null;
     this.clock=new THREE.Clock();
     this.raycaster=new THREE.Raycaster();
 
@@ -786,6 +788,9 @@ class Game {
 
     document.getElementById("hud").classList.add("active");
     document.getElementById("score-target").textContent="OBJECTIF "+scoreTarget;
+    document.getElementById("score-a").textContent="0";
+    document.getElementById("score-b").textContent="0";
+    document.getElementById("killfeed").innerHTML="";
     this.updateHud(); this.buildCrosshair();
     this.msg("À vous de jouer, soldat !",2200);
     this.lock();
@@ -910,6 +915,8 @@ class Game {
     this.muzzleFlash();
     if(NET&&NET.on&&this._lastEnd){ const o=this.camera.getWorldPosition(new THREE.Vector3());
       NET.send({t:"shot",o:[+o.x.toFixed(1),+o.y.toFixed(1),+o.z.toFixed(1)],e:[+this._lastEnd.x.toFixed(1),+this._lastEnd.y.toFixed(1),+this._lastEnd.z.toFixed(1)],m:w.model}); }
+    if(this._lastEnd&&!(NET&&NET.on)){ const o2=this.camera.getWorldPosition(new THREE.Vector3());
+      this.replayShots.push({t:now, o:[o2.x,o2.y,o2.z], e:[this._lastEnd.x,this._lastEnd.y,this._lastEnd.z], m:w.model, p:true}); }
     if(!w.auto) this.mouseDown=false;
     this.updateHud();
   }
@@ -1152,6 +1159,7 @@ class Game {
     }
     this.addTracer(from,end, bot.team==="A"?0x9fd0ff:0xffb0a0);
     if(NET&&NET.on&&NET.isHost) NET.send({t:"shot",o:[+from.x.toFixed(1),+from.y.toFixed(1),+from.z.toFixed(1)],e:[+end.x.toFixed(1),+end.y.toFixed(1),+end.z.toFixed(1)],m:bot.weapon.model});
+    if(!(NET&&NET.on)) this.replayShots.push({t:performance.now()/1000, o:[from.x,from.y,from.z], e:[end.x,end.y,end.z], m:bot.weapon.model});
   }
 
   /* ---------- effets ---------- */
@@ -1263,9 +1271,10 @@ class Game {
     if(this.paused) { this.renderer.render(this.scene,this.camera); return; }
     const now=performance.now()/1000;
     if(!this.over){
-      this.replayBuf.push({t:now,px:this.player.position.x,py:this.player.position.y,pz:this.player.position.z,yaw:this.player.rotation.y,
+      this.replayBuf.push({t:now,px:this.player.position.x,py:this.player.position.y,pz:this.player.position.z,yaw:this.player.rotation.y,pitch:this.pitchObj.rotation.x,
         bots:this.bots.map(b=>({x:b.model.position.x,y:b.model.position.y,z:b.model.position.z,ry:b.model.rotation.y,alive:b.alive}))});
       while(this.replayBuf.length&&this.replayBuf[0].t<now-4.5) this.replayBuf.shift();
+      while(this.replayShots.length&&this.replayShots[0].t<now-4.6) this.replayShots.shift();
     }
 
     /* -- joueur -- */
@@ -1366,8 +1375,10 @@ class Game {
     if(lk && this.replayBuf.length>10 && (lk.killerIsPlayer||lk.killerBot>=0) && !(lk.killerIsPlayer&&lk.victimIsPlayer)){
       const tEnd=this.replayBuf[this.replayBuf.length-1].t;
       const frames=this.replayBuf.filter(f=>f.t>=tEnd-3.2);
-      this.killcam={frames, t:frames[0].t, i:0, speed:.55, lk, done:false};
-      if(this.viewmodel) this.viewmodel.visible=false;
+      const shots=this.replayShots.filter(s=>s.t>=tEnd-3.2);
+      this.killcam={frames, shots, t:frames[0].t, prevT:frames[0].t, i:0, speed:.55, lk, done:false};
+      this.recoil=0;
+      if(this.viewmodel) this.viewmodel.visible=!!lk.killerIsPlayer; // on garde l'arme en main si c'est votre kill
       this.mouseDown=false; this.ads=false;
       this.msg("CAMÉRA FINALE — "+lk.killerName, 999999);
     } else this.showEndScreen();
@@ -1391,19 +1402,41 @@ class Game {
            ghost.visible=true; ghost.position.set(px,py,pz); ghost.rotation.y=a.yaw; }
     if(lk.victimIsPlayer) tgt=new THREE.Vector3(px,py+1.3,pz);
     else { const vb=this.bots[lk.victimBot]; tgt=vb.model.position.clone().add(new THREE.Vector3(0,1.2,0)); vb.model.visible=true; }
-    // caméra à l'oeil du tueur, braquée sur la victime
     const d=tgt.clone().sub(eye); if(d.lengthSq()<.01)d.set(0,0,-1); d.normalize();
     this.player.position.set(eye.x,0,eye.z); this.pitchObj.position.y=eye.y;
-    this.player.rotation.y=Math.atan2(-d.x,-d.z);
-    this.pitchObj.rotation.x=Math.asin(Math.max(-1,Math.min(1,d.y)));
+    if(lk.killerIsPlayer){
+      // votre VRAIE visée enregistrée, image par image
+      this.player.rotation.y=angLerp(a.yaw,b.yaw,u);
+      this.pitchObj.rotation.x=L(a.pitch||0,b.pitch||0);
+      if(this.viewmodel){ this.viewmodel.visible=true;
+        this.viewmodel.position.set(.3,-.28+this.recoil*.35,-.55+this.recoil);
+        this.viewmodel.rotation.set(this.recoil*1.2,0,0);
+        this.recoil*=Math.pow(.001,dt); }
+    } else {
+      // tueur bot : visée qui rattrape la cible progressivement + micro-tremblements
+      const ty=Math.atan2(-d.x,-d.z), tp=Math.asin(Math.max(-1,Math.min(1,d.y)));
+      if(kc.cy===undefined){ kc.cy=ty+ .4*(Math.random()<.5?-1:1); kc.cp=tp*.4; }
+      kc.cy+=angDelta(kc.cy,ty)*Math.min(1,dt*4.5);
+      kc.cp+=(tp-kc.cp)*Math.min(1,dt*4.5);
+      this.player.rotation.y=kc.cy+Math.sin(kc.t*2.7)*.006;
+      this.pitchObj.rotation.x=kc.cp+Math.cos(kc.t*2.1)*.004;
+    }
     this.camera.rotation.z=0;
+    // rejouer les tirs enregistrés dans la fenêtre écoulée
+    for(const s of kc.shots){
+      if(s.t>kc.prevT&&s.t<=kc.t){
+        const so=new THREE.Vector3(s.o[0],s.o[1],s.o[2]), se=new THREE.Vector3(s.e[0],s.e[1],s.e[2]);
+        this.addTracer(so,se,0xffd9a0);
+        AudioSys.shot(s.m, Math.max(.15,1-so.distanceTo(eye)/60));
+        if(s.p&&lk.killerIsPlayer){ this.recoil=Math.min(this.recoil+.035,.16); this.muzzleFlash(); this.shake=Math.max(this.shake,.05); }
+      }
+    }
+    kc.prevT=kc.t;
     // fin du replay : tir final, impact, puis écran de fin
     if(kc.t>=fr[fr.length-1].t&&!kc.done){
       kc.done=true;
-      this.addTracer(eye.clone().add(d.clone().multiplyScalar(.6)), tgt, 0xffd9a0);
-      AudioSys.shot(lk.killerIsPlayer?this.slot.def.model:"ar",1);
       this.deathBurst(tgt.clone().sub(new THREE.Vector3(0,1,0)));
-      this.shake=.25;
+      this.shake=.3;
       this._endT=setTimeout(()=>this.showEndScreen(), 1500);
     }
     if(this.shake>0){ this.camera.position.x=(Math.random()-.5)*this.shake*.15; this.camera.position.y=(Math.random()-.5)*this.shake*.15; this.shake*=Math.pow(.0005,dt); }
@@ -1462,6 +1495,10 @@ NET = {
   botA:null, botB:null, botTA:0, botTB:0, _lastSend:0, _lastBot:0,
 
   send(o){ if(this.ws&&this.ws.readyState===1) this.ws.send(JSON.stringify(o)); },
+  syncScore(a,b){ if(a===undefined) return;
+    this.score={a,b};
+    if(game&&this.on){ document.getElementById("score-a").textContent=a;
+      document.getElementById("score-b").textContent=b; } },
 
   /* ---------- connexion ---------- */
   connect(name){
@@ -1505,13 +1542,12 @@ NET = {
       case "bothit": if(game&&this.on&&this.isHost){ const b=game.bots[m.idx];
         this.nameTeam[m.attacker]=m.attackerTeam;
         if(b&&b.alive) game.damageBot(b, m.dmg, m.attacker, {name:m.weapon}, m.head); } break;
-      case "kf": if(game&&this.on){
+      case "kf": this.syncScore(m.a,m.b);
+        if(game&&this.on){
         const disp=n=>n===this.myName?"Vous":n;
         game.killfeed(disp(m.killer), m.weapon, disp(m.victim)+(m.head?" ⌖":""), m.killer===this.myName);
         if(m.killer===this.myName&&m.victim!==this.myName){ game.kills++; AudioSys.kill(); game.updateHud(); } } break;
-      case "score": this.score={a:m.a,b:m.b}; this.stats=m.stats;
-        if(game&&this.on){ document.getElementById("score-a").textContent=m.a;
-          document.getElementById("score-b").textContent=m.b; } break;
+      case "score": this.stats=m.stats; this.syncScore(m.a,m.b); break;
       case "end": this.lastWinner=m.winner;
         if(game&&this.on){ game.over=true; game._quitting=true; document.exitPointerLock();
           document.getElementById("respawn-overlay").style.display="none";
@@ -1533,6 +1569,8 @@ NET = {
     document.getElementById("pause-overlay").style.display="none";
     UI.show("screen-none");
     startGame(cfg.map, cfg.diff, cfg.target);
+    document.getElementById("score-a").textContent=(this.score&&this.score.a)||0;
+    document.getElementById("score-b").textContent=(this.score&&this.score.b)||0;
     game.msg("Match LAN — équipe "+(this.myTeam==="A"?"Alpha":"Bravo"), 2600);
   },
 
@@ -1560,6 +1598,7 @@ NET = {
     sp.scale.set(1.7,.42,1); sp.position.y=2.15; return sp;
   },
   onSnap(m){
+    this.syncScore(m.a,m.b);
     if(!game||!this.on) return;
     const now=performance.now();
     for(const p of m.p){
