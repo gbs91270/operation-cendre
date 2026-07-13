@@ -975,7 +975,9 @@ class Game {
       this.updateHud();
     }
   }
-  addScore(team){ if(this.over)return; if(NET&&NET.on) return; // score serveur en LAN if(team==="A")this.scoreA++; else this.scoreB++;
+  addScore(team){ if(this.over)return;
+    if(NET&&NET.on) return; /* score géré par le serveur en LAN */
+    if(team==="A")this.scoreA++; else this.scoreB++;
     document.getElementById("score-a").textContent=this.scoreA;
     document.getElementById("score-b").textContent=this.scoreB;
     if(this.scoreA>=this.scoreTarget||this.scoreB>=this.scoreTarget) this.endMatch();
