@@ -56,7 +56,7 @@ function onKill(killer, victim, weapon, head){
   stats[victim].deaths++;
   const kT = teamOf(killer), vT = teamOf(victim);
   if (kT !== vT) { stats[killer].kills++; if (kT === "A") score.a++; else score.b++; }
-  bc({ t:"kf", killer, victim, weapon, head:!!head });
+  bc({ t:"kf", killer, victim, weapon, head:!!head, a:score.a, b:score.b });
   bc({ t:"score", a:score.a, b:score.b, stats });
   if (score.a >= cfg.target || score.b >= cfg.target) {
     over = true;
@@ -136,7 +136,7 @@ setInterval(() => {
   if (!started) return;
   const list = [...players.values()].filter(p => p.state)
     .map(p => Object.assign({ id:p.id, name:p.name, team:p.team, loadout:p.loadout }, p.state));
-  if (list.length) bc({ t:"snap", p:list });
+  if (list.length) bc({ t:"snap", p:list, a:score.a, b:score.b });
 }, 66);
 
 /* ---- démarrage ---- */
